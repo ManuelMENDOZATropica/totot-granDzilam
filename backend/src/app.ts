@@ -25,7 +25,8 @@ export const createApp = () => {
   app.set('trust proxy', 1);
 
   app.use(helmet());
-  app.use(cors({ origin: CORS_ORIGIN, credentials: true }));
+  // Acepta varios orígenes separados por coma (dominio propio y el de Render).
+  app.use(cors({ origin: CORS_ORIGIN.split(',').map((o) => o.trim()), credentials: true }));
   app.use(express.json());
   app.use(morgan('dev'));
 
