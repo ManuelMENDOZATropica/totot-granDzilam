@@ -11,7 +11,7 @@ const vacioEsAusente = <T extends z.ZodTypeAny>(schema: T) =>
 
 const envSchema = z.object({
   PORT: z.coerce.number().default(4000),
-  MONGO_URI: z.string().url().or(z.string().startsWith('mongodb://')),
+  DATABASE_URL: z.string().regex(/^postgres(ql)?:\/\//, 'Debe ser una URL de Postgres'),
   JWT_SECRET: z.string().min(1),
   CORS_ORIGIN: z.string().min(1),
   DEFAULT_ADMIN_PASSWORD: vacioEsAusente(z.string().min(8).optional()),

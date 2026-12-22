@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import type { ImagineServiceErrorCode } from '../services/imagine.service';
 
 process.env.PORT = process.env.PORT ?? '4000';
-process.env.MONGO_URI = process.env.MONGO_URI ?? 'mongodb://localhost:27017/test';
+process.env.DATABASE_URL = process.env.DATABASE_URL ?? 'postgres://localhost:5432/test';
 process.env.JWT_SECRET = process.env.JWT_SECRET ?? 'test-secret';
 process.env.CORS_ORIGIN = process.env.CORS_ORIGIN ?? 'http://localhost:3000';
 process.env.OPENAI_API_KEY = process.env.OPENAI_API_KEY ?? 'test-key';

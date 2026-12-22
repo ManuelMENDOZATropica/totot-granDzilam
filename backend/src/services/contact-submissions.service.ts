@@ -1,5 +1,6 @@
-import { ContactSubmissionModel, type ContactSubmission } from '../models/contact-submission.model';
-import { UserModel, type User } from '../models/user.model';
+import { newId, query } from '../config/database';
+import type { ContactSubmission } from '../models/contact-submission.model';
+import { findUserById } from './users.service';
 import { HttpError } from '../utils/errors';
 
 export interface ContactSubmissionDTO {
@@ -12,27 +13,32 @@ export interface ContactSubmissionDTO {
   createdAt: string;
 }
 
-type ContactSubmissionRecord = ContactSubmission & {
-  _id: unknown;
-  createdAt: Date;
-  assignedTo?: User | null;
+type ContactSubmissionRecord = Omit<ContactSubmission, 'updatedAt'> & {
+  userId: string | null;
+  userName: string | null;
+  userEmail: string | null;
 };
 
+const SELECT = `SELECT c.id, c.nombre, c.correo, c.telefono, c.interes, c.assigned_to AS "assignedTo",
+    c.created_at AS "createdAt", u.id AS "userId", u.name AS "userName", u.email AS "userEmail"
+  FROM contact_submissions c LEFT JOIN users u ON u.id = c.assigned_to`;
+
 const toDto = (submission: ContactSubmissionRecord): ContactSubmissionDTO => ({
-  id: String((submission as { _id: unknown })._id),
+  id: submission.id,
   nombre: submission.nombre,
   correo: submission.correo,
   telefono: submission.telefono,
   interes: submission.interes,
-  assignedTo: submission.assignedTo
-    ? {
-        id: String((submission.assignedTo as { _id: unknown })._id),
-        name: submission.assignedTo.name,
-        email: submission.assignedTo.email,
-      }
+  assignedTo: submission.userId
+    ? { id: submission.userId, name: submission.userName ?? '', email: submission.userEmail ?? '' }
     : null,
   createdAt: submission.createdAt.toISOString(),
 });
+
+const findById = async (id: string): Promise<ContactSubmissionDTO | null> => {
+  const [found] = await query<ContactSubmissionRecord>(`${SELECT} WHERE c.id = $1`, [id]);
+  return found ? toDto(found) : null;
+};
 
 export const createContactSubmission = async (input: {
   nombre: string;
@@ -40,60 +46,43 @@ export const createContactSubmission = async (input: {
   telefono: string;
   interes: string;
 }): Promise<ContactSubmissionDTO> => {
-  const created = await ContactSubmissionModel.create({
-    nombre: input.nombre.trim(),
-    correo: input.correo.toLowerCase().trim(),
-    telefono: input.telefono.trim(),
-    interes: input.interes.trim(),
-  });
-
-  return toDto(created.toObject() as ContactSubmissionRecord);
+  const id = newId();
+  await query(
+    `INSERT INTO contact_submissions (id, nombre, correo, telefono, interes) VALUES ($1, $2, $3, $4, $5)`,
+    [id, input.nombre.trim(), input.correo.toLowerCase().trim(), input.telefono.trim(), input.interes.trim()],
+  );
+  return (await findById(id)) as ContactSubmissionDTO;
 };
 
-export const listContactSubmissionsForAdmin = async (): Promise<ContactSubmissionDTO[]> => {
-  const submissions = await ContactSubmissionModel.find()
-    .sort({ createdAt: -1 })
-    .populate('assignedTo')
-    .lean<ContactSubmissionRecord[]>();
-
-  return submissions.map(toDto);
-};
+export const listContactSubmissionsForAdmin = async (): Promise<ContactSubmissionDTO[]> =>
+  (await query<ContactSubmissionRecord>(`${SELECT} ORDER BY c.created_at DESC, c.id`)).map(toDto);
 
 export const listContactSubmissionsForUser = async (userId: string): Promise<ContactSubmissionDTO[]> => {
-  const submissions = await ContactSubmissionModel.find({ assignedTo: userId })
-    .sort({ createdAt: -1 })
-    .lean<ContactSubmissionRecord[]>();
-
-  return submissions.map((submission) => ({
-    ...toDto(submission),
-    assignedTo: null,
-  }));
+  const submissions = await query<ContactSubmissionRecord>(
+    `${SELECT} WHERE c.assigned_to = $1 ORDER BY c.created_at DESC, c.id`,
+    [userId],
+  );
+  return submissions.map((submission) => ({ ...toDto(submission), assignedTo: null }));
 };
 
 export const assignContactSubmission = async (
   submissionId: string,
   assignedTo: string | null,
 ): Promise<ContactSubmissionDTO> => {
-  if (assignedTo) {
-    const userExists = await UserModel.exists({ _id: assignedTo });
-    if (!userExists) {
-      throw new HttpError(404, 'El usuario asignado no existe');
-    }
+  if (assignedTo && !(await findUserById(assignedTo))) {
+    throw new HttpError(404, 'El usuario asignado no existe');
   }
 
-  const updated = await ContactSubmissionModel.findByIdAndUpdate(
+  await query('UPDATE contact_submissions SET assigned_to = $2, updated_at = now() WHERE id = $1', [
     submissionId,
-    { assignedTo: assignedTo ?? null },
-    { new: true, runValidators: true },
-  )
-    .populate('assignedTo')
-    .lean<ContactSubmissionRecord | null>();
+    assignedTo,
+  ]);
 
+  const updated = await findById(submissionId);
   if (!updated) {
     throw new HttpError(404, 'Registro de contacto no encontrado');
   }
-
-  return toDto(updated);
+  return updated;
 };
 
 /**
@@ -102,8 +91,8 @@ export const assignContactSubmission = async (
  * quedaba en el CRM para siempre sin forma de quitarlo desde la interfaz.
  */
 export const deleteContactSubmission = async (submissionId: string): Promise<void> => {
-  const deleted = await ContactSubmissionModel.findByIdAndDelete(submissionId).lean();
-  if (!deleted) {
+  const deleted = await query('DELETE FROM contact_submissions WHERE id = $1 RETURNING id', [submissionId]);
+  if (!deleted.length) {
     throw new HttpError(404, 'Registro de contacto no encontrado');
   }
 };

@@ -1,5 +1,4 @@
 import fs from 'fs';
-import mongoose from 'mongoose';
 import path from 'path';
 import { loadEnv } from '../config/env';
 import { logger } from '../utils/logger';
@@ -12,7 +11,7 @@ import {
   construirPromptEdicion,
   construirPromptRefinamiento,
 } from './imagine.prompt';
-import { ImagineImageModel } from '../models/imagine-image.model';
+import { isDatabaseReady, newId, query } from '../config/database';
 import type { ImagineImageSize as ImagineImageSizeType, ImagineResult as ImagineResultType } from '../types/imagine';
 
 export type ImagineImageSize = ImagineImageSizeType;
@@ -156,26 +155,30 @@ const persistImagineImage = async (
   size: ImagineImageSize,
   base64Image?: string | null,
 ) => {
-  // M2 — Sin conexión a Mongo, mongoose no falla: encola la escritura y espera 10 s al
-  // timeout de buffering. Eso hacía que un test tardara 10.0 de los 10.1 s de la suite, y
-  // en producción cuelga cada generación otros 10 s si la base se cae. Guardar la imagen
-  // es opcional; no vale la pena bloquear la respuesta por ello.
-  if (mongoose.connection.readyState !== 1) {
-    logger.warn('Sin conexión a Mongo: no se guarda la imagen generada');
+  // M2 — Guardar la imagen es opcional: sin base lista no vale la pena retrasar la
+  // respuesta esperando una conexión.
+  if (!isDatabaseReady()) {
+    logger.warn('Sin conexión a la base: no se guarda la imagen generada');
     return null;
   }
 
   try {
-    const document = await ImagineImageModel.create({
-      prompt: payload.prompt.trim(),
-      promptVisual: result.promptVisual,
-      textoInspirador: result.textoInspirador,
-      imageUrl: result.imageUrl ?? '',
-      imageBase64: base64Image ?? null,
-      size,
-    });
+    const id = newId();
+    await query(
+      `INSERT INTO imagine_images (id, prompt, prompt_visual, texto_inspirador, image_url, image_base64, size)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+      [
+        id,
+        payload.prompt.trim(),
+        result.promptVisual,
+        result.textoInspirador,
+        result.imageUrl ?? '',
+        base64Image ?? null,
+        size,
+      ],
+    );
 
-    return document.id;
+    return id;
   } catch (error) {
     logger.warn('Failed to persist imagine image', { message: (error as Error)?.message ?? 'Unknown error' });
     return null;

@@ -1,4 +1,4 @@
-import { FinanceSettingsModel, type FinanceSettings } from '../models/finance-settings.model';
+import { query } from '../config/database';
 
 export interface FinanceSettingsDTO {
   minEnganche: number;
@@ -26,40 +26,41 @@ const DEFAULT_SETTINGS: FinanceSettingsDTO = {
   mensualidadCerrada: 0,
 };
 
-const toDto = (settings: FinanceSettings): FinanceSettingsDTO => ({
-  minEnganche: settings.minEnganche ?? DEFAULT_SETTINGS.minEnganche,
-  maxEnganche: settings.maxEnganche ?? DEFAULT_SETTINGS.maxEnganche,
-  defaultEnganche: settings.defaultEnganche ?? DEFAULT_SETTINGS.defaultEnganche,
-  minMeses: settings.minMeses ?? DEFAULT_SETTINGS.minMeses,
-  maxMeses: settings.maxMeses ?? DEFAULT_SETTINGS.maxMeses,
-  defaultMeses: settings.defaultMeses ?? DEFAULT_SETTINGS.defaultMeses,
-  interes: settings.interes ?? DEFAULT_SETTINGS.interes,
-  tipoInteres: settings.tipoInteres ?? DEFAULT_SETTINGS.tipoInteres,
-  pasoMensualidad: settings.pasoMensualidad ?? DEFAULT_SETTINGS.pasoMensualidad,
-  mensualidadCerrada: settings.mensualidadCerrada ?? DEFAULT_SETTINGS.mensualidadCerrada,
-});
+const COLUMN: Record<keyof FinanceSettingsDTO, string> = {
+  minEnganche: 'min_enganche',
+  maxEnganche: 'max_enganche',
+  defaultEnganche: 'default_enganche',
+  minMeses: 'min_meses',
+  maxMeses: 'max_meses',
+  defaultMeses: 'default_meses',
+  interes: 'interes',
+  tipoInteres: 'tipo_interes',
+  pasoMensualidad: 'paso_mensualidad',
+  mensualidadCerrada: 'mensualidad_cerrada',
+};
+
+const FIELDS = Object.keys(COLUMN) as (keyof FinanceSettingsDTO)[];
+const SELECT_COLUMNS = FIELDS.map((field) => `${COLUMN[field]} AS "${field}"`).join(', ');
 
 export const getFinanceSettings = async (): Promise<FinanceSettingsDTO> => {
-  const settings = await FinanceSettingsModel.findOne().lean<FinanceSettings>();
-  if (!settings) {
-    return DEFAULT_SETTINGS;
-  }
-
-  return toDto(settings);
+  const [settings] = await query<FinanceSettingsDTO>(`SELECT ${SELECT_COLUMNS} FROM finance_settings`);
+  return settings ?? DEFAULT_SETTINGS;
 };
 
 export const updateFinanceSettings = async (
   payload: Partial<FinanceSettingsDTO>,
 ): Promise<FinanceSettingsDTO> => {
-  const updated = await FinanceSettingsModel.findOneAndUpdate({}, payload, {
-    new: true,
-    upsert: true,
-    runValidators: true,
-  });
+  await query('INSERT INTO finance_settings (id) VALUES (1) ON CONFLICT (id) DO NOTHING');
 
-  if (!updated) {
-    return DEFAULT_SETTINGS;
+  // Los nombres de columna salen de la lista fija de arriba, nunca de lo que manda el cliente.
+  const fields = FIELDS.filter((field) => payload[field] !== undefined);
+  if (fields.length) {
+    await query(
+      `UPDATE finance_settings
+       SET ${fields.map((field, i) => `${COLUMN[field]} = $${i + 1}`).join(', ')}, updated_at = now()`,
+      fields.map((field) => payload[field]),
+    );
   }
 
-  return toDto(updated);
+  return getFinanceSettings();
 };

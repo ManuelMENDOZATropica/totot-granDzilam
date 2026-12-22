@@ -25,7 +25,7 @@ test('calculateFinance clamps porcentaje and months into expected range', () => 
   const result = calculateFinance({ totalSeleccionado: 1000000, porcentajeEnganche: 5, meses: 120 });
 
   assert.equal(result.porcentajeEnganche, 10);
-  // M5: los límites por defecto se alinearon con los del modelo de Mongo (60), que antes
+  // M5: los límites por defecto se alinearon con los de la base (60), que antes
   // decían 50 aquí, 60 en el modelo y 45 en producción.
   assert.equal(result.meses, 60);
 });

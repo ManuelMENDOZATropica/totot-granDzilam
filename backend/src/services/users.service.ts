@@ -1,5 +1,6 @@
 import { HttpError } from '../utils/errors';
-import { UserModel, type User, type UserRole } from '../models/user.model';
+import { isUniqueViolation, newId, query } from '../config/database';
+import type { User, UserRole } from '../models/user.model';
 import { hashPasswordAsync } from '../utils/password';
 
 export interface UserDTO {
@@ -25,10 +26,13 @@ interface UpdateUserInput {
   role?: UserRole;
 }
 
-type UserRecord = User & { _id: unknown; createdAt: Date; updatedAt: Date };
+const COLUMNS = `id, email, name, password_hash AS "passwordHash", role,
+  created_at AS "createdAt", updated_at AS "updatedAt"`;
 
-const toDto = (user: UserRecord): UserDTO => ({
-  id: String((user as { _id: unknown })._id),
+const normalizeEmail = (email: string) => email.toLowerCase().trim();
+
+const toDto = (user: User): UserDTO => ({
+  id: user.id,
   email: user.email,
   name: user.name,
   role: user.role,
@@ -36,68 +40,67 @@ const toDto = (user: UserRecord): UserDTO => ({
   updatedAt: user.updatedAt.toISOString(),
 });
 
-export const listUsers = async (): Promise<UserDTO[]> => {
-  const users = await UserModel.find().sort({ createdAt: -1 }).lean<UserRecord[]>();
-  return users.map(toDto);
+export const findUserById = async (id: string): Promise<User | null> =>
+  (await query<User>(`SELECT ${COLUMNS} FROM users WHERE id = $1`, [id]))[0] ?? null;
+
+export const findUserByEmail = async (email: string): Promise<User | null> =>
+  (await query<User>(`SELECT ${COLUMNS} FROM users WHERE email = $1`, [normalizeEmail(email)]))[0] ?? null;
+
+export const listUsers = async (): Promise<UserDTO[]> =>
+  (await query<User>(`SELECT ${COLUMNS} FROM users ORDER BY created_at DESC, id`)).map(toDto);
+
+const rethrowDuplicate = (error: unknown): never => {
+  if (isUniqueViolation(error)) {
+    throw new HttpError(409, 'Ya existe un usuario con ese correo');
+  }
+  throw error;
 };
 
 export const createUser = async ({ email, name, password, role }: CreateUserInput): Promise<UserDTO> => {
-  const normalizedEmail = email.toLowerCase();
-  const exists = await UserModel.findOne({ email: normalizedEmail });
-  if (exists) {
+  if (await findUserByEmail(email)) {
     throw new HttpError(409, 'Ya existe un usuario con ese correo');
   }
 
   const passwordHash = await hashPasswordAsync(password);
-  const created = await UserModel.create({
-    email: normalizedEmail,
-    name,
-    passwordHash,
-    role,
-  });
+  const [created] = await query<User>(
+    `INSERT INTO users (id, email, name, password_hash, role)
+     VALUES ($1, $2, $3, $4, $5) RETURNING ${COLUMNS}`,
+    [newId(), normalizeEmail(email), name.trim(), passwordHash, role],
+  ).catch(rethrowDuplicate);
 
-  return toDto(created.toObject() as UserRecord);
+  return toDto(created);
 };
 
 export const updateUser = async (id: string, payload: UpdateUserInput): Promise<UserDTO> => {
-  const data: Partial<UserRecord> = {};
+  const passwordHash = payload.password ? await hashPasswordAsync(payload.password) : null;
 
-  if (payload.email) {
-    const normalizedEmail = payload.email.toLowerCase();
-    const exists = await UserModel.findOne({ email: normalizedEmail, _id: { $ne: id } });
-    if (exists) {
-      throw new HttpError(409, 'Ya existe un usuario con ese correo');
-    }
-    data.email = normalizedEmail;
-  }
-
-  if (payload.name) {
-    data.name = payload.name;
-  }
-
-  if (payload.role) {
-    data.role = payload.role;
-  }
-
-  if (payload.password) {
-    data.passwordHash = await hashPasswordAsync(payload.password);
-  }
-
-  const updated = await UserModel.findByIdAndUpdate(id, data, {
-    new: true,
-    runValidators: true,
-  });
+  const [updated] = await query<User>(
+    `UPDATE users SET
+       email = COALESCE($2, email),
+       name = COALESCE($3, name),
+       role = COALESCE($4, role),
+       password_hash = COALESCE($5, password_hash),
+       updated_at = now()
+     WHERE id = $1 RETURNING ${COLUMNS}`,
+    [
+      id,
+      payload.email ? normalizeEmail(payload.email) : null,
+      payload.name ? payload.name.trim() : null,
+      payload.role ?? null,
+      passwordHash,
+    ],
+  ).catch(rethrowDuplicate);
 
   if (!updated) {
     throw new HttpError(404, 'Usuario no encontrado');
   }
 
-  return toDto(updated.toObject() as UserRecord);
+  return toDto(updated);
 };
 
 export const deleteUser = async (id: string): Promise<void> => {
-  const deleted = await UserModel.findByIdAndDelete(id);
-  if (!deleted) {
+  const deleted = await query('DELETE FROM users WHERE id = $1 RETURNING id', [id]);
+  if (!deleted.length) {
     throw new HttpError(404, 'Usuario no encontrado');
   }
 };

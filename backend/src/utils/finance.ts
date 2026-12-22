@@ -54,7 +54,7 @@ export interface FinanceConstraints {
 
 /**
  * M5 — Estos límites solo se usan cuando no llegan `constraints`, es decir cuando la base
- * no ha respondido todavía. Antes decían maxMeses: 50, mientras el modelo de Mongo ponía
+ * no ha respondido todavía. Antes decían maxMeses: 50, mientras la base ponía
  * 60 por defecto y producción sirve 45: tres números distintos para lo mismo.
  *
  * Se alinean con los del modelo (backend/src/models/finance-settings.model.ts), que es la

@@ -2,7 +2,7 @@ import { NextFunction, Request, Response } from 'express';
 import { HttpError } from '../utils/errors';
 import { verifyAuthToken } from '../utils/jwt';
 import { readAuthCookie } from '../utils/cookies';
-import { UserModel } from '../models/user.model';
+import { findUserById } from '../services/users.service';
 
 /**
  * R2 — La cookie httpOnly es el camino normal. Se conserva el encabezado Bearer como
@@ -54,7 +54,7 @@ export const requireRole = (role: keyof typeof ROLE_PRIORITY) => {
         throw new HttpError(401, 'No autorizado');
       }
 
-      const user = await UserModel.findById(req.user.sub).select('role').lean();
+      const user = await findUserById(req.user.sub);
       if (!user) {
         throw new HttpError(401, 'No autorizado');
       }

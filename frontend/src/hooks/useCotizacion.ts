@@ -41,7 +41,7 @@ const MAX_MESES = 120;
 /**
  * Lo que se usa mientras el servidor no ha respondido.
  *
- * Los límites se alinean con el modelo de Mongo
+ * Los límites se alinean con el modelo de la base
  * (backend/src/models/finance-settings.model.ts), que antes decían aquí 10–100 % y 1–50
  * meses. En cuanto llega la configuración, un visitante que no ha movido los sliders pasa a
  * los defaults del admin; estos solo se ven si el servidor no responde.

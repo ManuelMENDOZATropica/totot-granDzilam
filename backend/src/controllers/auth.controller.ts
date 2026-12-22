@@ -1,6 +1,7 @@
 import { NextFunction, Request, Response } from 'express';
 import { z } from 'zod';
-import { UserModel } from '../models/user.model';
+import type { User } from '../models/user.model';
+import { findUserByEmail, findUserById } from '../services/users.service';
 import { signAuthToken } from '../utils/jwt';
 import { HttpError } from '../utils/errors';
 import { verifyPasswordAsync } from '../utils/password';
@@ -11,8 +12,8 @@ const loginSchema = z.object({
   password: z.string().min(1, 'La contraseña es obligatoria'),
 });
 
-const mapUser = (user: { _id: unknown; email: string; name: string; role: string }) => ({
-  id: String((user as { _id: unknown })._id),
+const mapUser = (user: User) => ({
+  id: user.id,
   email: user.email,
   name: user.name,
   role: user.role,
@@ -21,7 +22,7 @@ const mapUser = (user: { _id: unknown; email: string; name: string; role: string
 export const loginController = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { email, password } = loginSchema.parse(req.body);
-    const user = await UserModel.findOne({ email: email.toLowerCase() });
+    const user = await findUserByEmail(email);
     if (!user) {
       throw new HttpError(401, 'Credenciales inválidas');
     }
@@ -32,7 +33,7 @@ export const loginController = async (req: Request, res: Response, next: NextFun
     }
 
     const token = signAuthToken({
-      userId: String(user._id),
+      userId: user.id,
       email: user.email,
       name: user.name,
       role: user.role,
@@ -54,7 +55,7 @@ export const meController = async (req: Request, res: Response, next: NextFuncti
       throw new HttpError(401, 'No autorizado');
     }
 
-    const user = await UserModel.findById(req.user.sub).lean();
+    const user = await findUserById(req.user.sub);
     if (!user) {
       throw new HttpError(401, 'No autorizado');
     }

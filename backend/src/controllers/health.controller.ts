@@ -1,27 +1,16 @@
 import { Request, Response } from 'express';
-import mongoose from 'mongoose';
+import { pingDatabase } from '../config/database';
 
 /**
- * R3 — Antes devolvía siempre {status:'ok'} sin mirar nada. Como connectDatabase()
- * atrapa el fallo de Mongo y deja arrancar igual, el endpoint respondía 200 con la base
- * caída y el badge del frontend se pintaba verde. Render tampoco podía reiniciar el
- * servicio, porque para él estaba sano.
+ * R3 — Consulta la base de verdad en cada llamada. Antes devolvía siempre {status:'ok'} y
+ * el badge del frontend se pintaba verde con la base caída.
  */
-const ESTADOS: Record<number, string> = {
-  0: 'desconectado',
-  1: 'conectado',
-  2: 'conectando',
-  3: 'desconectando',
-  99: 'sin inicializar',
-};
-
-export const getHealth = (_req: Request, res: Response) => {
-  const estado = mongoose.connection.readyState;
-  const conectado = estado === 1;
+export const getHealth = async (_req: Request, res: Response) => {
+  const conectado = await pingDatabase();
 
   res.status(conectado ? 200 : 503).json({
     status: conectado ? 'ok' : 'degraded',
-    database: ESTADOS[estado] ?? 'desconocido',
+    database: conectado ? 'conectado' : 'desconectado',
     timestamp: new Date().toISOString(),
   });
 };

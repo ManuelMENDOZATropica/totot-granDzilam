@@ -1,28 +1,16 @@
-version: '3.9'
 services:
-  mongo:
-    image: mongo:6
+  postgres:
+    image: postgres:18
     restart: unless-stopped
     environment:
-      MONGO_INITDB_ROOT_USERNAME: admin
-      MONGO_INITDB_ROOT_PASSWORD: admin123
+      POSTGRES_USER: grandzilam
+      POSTGRES_PASSWORD: grandzilam
+      POSTGRES_DB: grandzilam
     ports:
-      - '27017:27017'
+      - '5432:5432'
     volumes:
-      - mongo-data:/data/db
-
-  mongo-express:
-    image: mongo-express:1.0.0-alpha.4
-    restart: unless-stopped
-    environment:
-      ME_CONFIG_MONGODB_ADMINUSERNAME: admin
-      ME_CONFIG_MONGODB_ADMINPASSWORD: admin123
-      ME_CONFIG_MONGODB_SERVER: mongo
-    ports:
-      - '8081:8081'
-    depends_on:
-      - mongo
+      - postgres-data:/var/lib/postgresql
 
 volumes:
-  mongo-data:
+  postgres-data:
     driver: local

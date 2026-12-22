@@ -1,67 +1,54 @@
-import { lotsMock } from '../data/lots.mock';
+import { newId, query } from '../config/database';
 import { loadEnv } from '../config/env';
+import { lotsMock } from '../data/lots.mock';
+import { findUserByEmail } from '../services/users.service';
 import { logger } from '../utils/logger';
-import { FinanceSettingsModel } from '../models/finance-settings.model';
-import { LotModel } from '../models/lot.model';
-import { UserModel } from '../models/user.model';
 import { hashPassword } from '../utils/password';
 
 const ADMIN_EMAIL = 'manu@totot.mx';
 const ADMIN_NAME = 'Manu';
 
-const getDefaultAdminPassword = () => {
-  const env = loadEnv();
-  return env.DEFAULT_ADMIN_PASSWORD ?? 'GranDzilam2024!';
-};
-
 const ensureFinanceSettings = async () => {
-  const existing = await FinanceSettingsModel.findOne();
-  if (existing) {
-    return existing;
-  }
-
-  const created = await FinanceSettingsModel.create({});
-  logger.info('Seeding default finance settings');
-  return created;
+  await query('INSERT INTO finance_settings (id) VALUES (1) ON CONFLICT (id) DO NOTHING');
 };
 
 const ensureLots = async () => {
-  const count = await LotModel.estimatedDocumentCount();
-  if (count > 0) {
+  const [{ total }] = await query<{ total: number }>('SELECT count(*)::int AS total FROM lots');
+  if (total > 0) {
     return;
   }
 
   logger.info('Seeding default lots');
-  await LotModel.insertMany(
-    lotsMock.map((lot, index) => ({
-      identifier: lot.id,
-      superficieM2: lot.superficieM2,
-      precio: lot.precio,
-      estado: lot.estado,
-      order: index,
-    })),
-  );
+  for (const [index, lot] of lotsMock.entries()) {
+    await query(
+      `INSERT INTO lots (id, identifier, superficie_m2, precio, estado, orden)
+       VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (identifier) DO NOTHING`,
+      [newId(), lot.id, lot.superficieM2, lot.precio, lot.estado, index],
+    );
+  }
 };
 
 const ensureAdminUser = async () => {
-  const email = ADMIN_EMAIL.toLowerCase();
-  const existing = await UserModel.findOne({ email });
+  const existing = await findUserByEmail(ADMIN_EMAIL);
 
   if (!existing) {
-    const passwordHash = hashPassword(getDefaultAdminPassword());
-    await UserModel.create({
-      email,
-      name: ADMIN_NAME,
-      passwordHash,
-      role: 'admin',
-    });
+    // Este repositorio es público: aquí no puede haber una contraseña por defecto.
+    const password = loadEnv().DEFAULT_ADMIN_PASSWORD;
+    if (!password) {
+      logger.warn('Falta DEFAULT_ADMIN_PASSWORD: no se creó el usuario administrador');
+      return;
+    }
+    await query(
+      `INSERT INTO users (id, email, name, password_hash, role)
+       VALUES ($1, $2, $3, $4, 'admin') ON CONFLICT (email) DO NOTHING`,
+      [newId(), ADMIN_EMAIL, ADMIN_NAME, hashPassword(password)],
+    );
     logger.info(`Default admin user created (${ADMIN_EMAIL})`);
     return;
   }
 
   if (existing.role !== 'admin') {
-    existing.role = 'admin';
-    await existing.save();
+    await query(`UPDATE users SET role = 'admin', updated_at = now() WHERE id = $1`, [existing.id]);
     logger.info(`Existing user ${ADMIN_EMAIL} promoted to admin`);
   }
 };
