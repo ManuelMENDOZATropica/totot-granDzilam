@@ -7,6 +7,7 @@
  * `respaldar` solo lee de Mongo y guarda cada colección en JSON. `importar` corre en una
  * transacción y se puede repetir: conserva los id originales y no borra nada, así que los
  * contactos que ya hayan entrado por el sitio nuevo se quedan.
+ * `importar <carpeta> --sin-archivos` deja fuera el base64 de las imágenes generadas.
  * El respaldo trae datos personales: guardarlo fuera del repositorio.
  */
 const fs = require('fs');
@@ -14,7 +15,7 @@ const path = require('path');
 const { EJSON } = require('bson');
 
 const COLECCIONES = ['users', 'lots', 'financesettings', 'contactsubmissions', 'imagineimages'];
-const [accion, carpeta] = process.argv.slice(2);
+const [accion, carpeta, opcion] = process.argv.slice(2);
 
 const exigir = (nombre) => {
   if (!process.env[nombre]) throw new Error(`Falta la variable ${nombre}`);
@@ -97,7 +98,7 @@ const importar = async () => {
       await pg.query(
         `INSERT INTO imagine_images (id, prompt, prompt_visual, texto_inspirador, image_url, image_base64, size, created_at, updated_at)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT (id) DO NOTHING`,
-        [String(i._id), i.prompt, i.promptVisual, i.textoInspirador, i.imageUrl ?? null, i.imageBase64 ?? null, i.size, ...fechas(i)],
+        [String(i._id), i.prompt, i.promptVisual, i.textoInspirador, i.imageUrl ?? null, opcion === '--sin-archivos' ? null : i.imageBase64 ?? null, i.size, ...fechas(i)],
       );
 
     for (const [tabla, col] of [['users', 'users'], ['lots', 'lots'], ['contact_submissions', 'contactsubmissions'], ['imagine_images', 'imagineimages']]) {
