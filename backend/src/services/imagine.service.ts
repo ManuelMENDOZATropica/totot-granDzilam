@@ -153,9 +153,10 @@ const persistImagineImage = async (
   payload: ImagineRequestPayload,
   result: ImagineResult,
   size: ImagineImageSize,
-  base64Image?: string | null,
 ) => {
-  // M2 — Guardar la imagen es opcional: sin base lista no vale la pena retrasar la
+  // Se guarda qué pidió el cliente, no el archivo: pesa ~4 MB, ninguna pantalla lo lee y
+  // llenaría la base hasta dejar sin espacio a los contactos.
+  // M2 — Guardar el registro es opcional: sin base lista no vale la pena retrasar la
   // respuesta esperando una conexión.
   if (!isDatabaseReady()) {
     logger.warn('Sin conexión a la base: no se guarda la imagen generada');
@@ -165,15 +166,14 @@ const persistImagineImage = async (
   try {
     const id = newId();
     await query(
-      `INSERT INTO imagine_images (id, prompt, prompt_visual, texto_inspirador, image_url, image_base64, size)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+      `INSERT INTO imagine_images (id, prompt, prompt_visual, texto_inspirador, image_url, size)
+       VALUES ($1, $2, $3, $4, $5, $6)`,
       [
         id,
         payload.prompt.trim(),
         result.promptVisual,
         result.textoInspirador,
         result.imageUrl ?? '',
-        base64Image ?? null,
         size,
       ],
     );
@@ -252,7 +252,7 @@ export const createImagineService = (deps: ImagineServiceDependencies = {}) => {
         imageUrl: 'https://placehold.co/1024x1024?text=Gran+Dzilam',
       };
 
-      void persistImagineImage(payload, mockResult, size, null);
+      void persistImagineImage(payload, mockResult, size);
       if (cacheKey) cache.set(cacheKey, { value: mockResult, expiresAt: currentTime + CACHE_TTL_MS });
       logger.info('Imagine generation completed', { size, cached: false });
       return mockResult;
@@ -293,7 +293,7 @@ export const createImagineService = (deps: ImagineServiceDependencies = {}) => {
         };
 
         if (cacheKey) cache.set(cacheKey, { value: result, expiresAt: currentTime + CACHE_TTL_MS });
-        const imageId = await persistImagineImage(payload, result, size, salida.data);
+        const imageId = await persistImagineImage(payload, result, size);
         if (imageId) result.imageId = imageId;
         logger.info('Imagine generation completed', { proveedor: 'gemini', numeroLote, refinando, cached: false });
         return result;
@@ -339,7 +339,7 @@ export const createImagineService = (deps: ImagineServiceDependencies = {}) => {
       };
 
       if (cacheKey) cache.set(cacheKey, { value: result, expiresAt: currentTime + CACHE_TTL_MS });
-      const imageId = await persistImagineImage(payload, result, size, resolvedImage.base64);
+      const imageId = await persistImagineImage(payload, result, size);
       if (imageId) {
         result.imageId = imageId;
       }
