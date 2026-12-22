@@ -6,7 +6,7 @@ const nextConfig = {
     // /_next/image en un proxy abierto: cualquiera podía re-servir imágenes de terceros
     // a costa del ancho de banda y la CPU del proyecto. Se acota al backend propio.
     remotePatterns: [
-      { protocol: 'https', hostname: 'totot-grandzilam.onrender.com' },
+      { protocol: 'https', hostname: 'grandzilam-api.onrender.com' },
     ],
   },
 };
