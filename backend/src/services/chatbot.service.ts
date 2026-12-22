@@ -1,6 +1,6 @@
 import { loadEnv } from '../config/env';
 import { logger } from '../utils/logger';
-import { requestOpenAI } from './openai.request';
+import { generarTexto } from './gemini.text';
 
 type ChatRole = 'user' | 'assistant';
 
@@ -25,8 +25,7 @@ interface ChatbotServiceDependencies {
   useMock?: boolean;
 }
 
-const MODEL = 'gpt-4o-mini';
-const CHAT_URL = 'https://api.openai.com/v1/chat/completions';
+const MODEL = 'gemini-3.5-flash-lite';
 const MAX_HISTORY = 10;
 const LANGUAGE_LABEL: Record<'es' | 'en' | 'fr', string> = {
   es: 'español',
@@ -98,11 +97,9 @@ export const createChatbotService = (deps: ChatbotServiceDependencies = {}) => {
 
   if (!fetchImpl) throw new Error('Fetch implementation is required');
 
-  const envMock = env.USE_MOCK_OPENAI;
-  const useMock = deps.useMock ?? (typeof envMock === 'string' ? envMock === 'true' || envMock === '1' : false);
-  const apiKey = deps.apiKey ?? env.OPENAI_API_KEY ?? process.env.OPENAI_API_KEY ?? null;
-
-  if (!useMock && !apiKey) throw new Error('OPENAI_API_KEY is required when USE_MOCK_OPENAI is disabled');
+  // USE_MOCK_OPENAI solo aplica si no hay llave: con GEMINI_API_KEY puesta se contesta de verdad.
+  const apiKey = deps.apiKey ?? env.GEMINI_API_KEY ?? null;
+  const useMock = deps.useMock ?? (!apiKey && (env.USE_MOCK_OPENAI === 'true' || env.USE_MOCK_OPENAI === '1'));
 
   const chat = async ({ message, history, language }: ChatbotRequest): Promise<ChatbotResponse> => {
     const trimmedMessage = message.trim();
@@ -114,39 +111,28 @@ export const createChatbotService = (deps: ChatbotServiceDependencies = {}) => {
       return { reply: 'Modo Mock: Hola, ¿te interesa conocer nuestros planes de financiamiento a 24 meses?' };
     }
 
-    if (!apiKey) throw new Error('OPENAI_API_KEY is missing');
-
-    const messages = [
-      {
-        role: 'system' as const,
-        content: `Eres un experto asesor de ventas de Gran Dzilam.\n\n${KNOWLEDGE_BASE}\n\n${SECURITY_GRAILS}\n\n${languageInstruction}`,
-      },
-      ...sanitizedHistory.map((entry) => ({ role: entry.role, content: entry.content })),
-      { role: 'user' as const, content: trimmedMessage },
-    ];
+    // Sin llave el resto del sitio debe seguir vivo: solo el chat queda fuera de servicio.
+    if (!apiKey) {
+      logger.error('Falta GEMINI_API_KEY: el chat no puede responder');
+      return { reply: 'Ocurrió un error temporal. Por favor intenta más tarde.' };
+    }
 
     try {
-      const response = await requestOpenAI<any>({
+      const reply = await generarTexto({
         fetchImpl,
-        url: CHAT_URL,
         apiKey,
-        timeoutMs: 30000,
-        body: {
-          model: MODEL,
-          messages,
-          temperature: 0.3, // Temperatura baja para ser preciso con los datos financieros
-          max_tokens: 300,
-        },
+        model: MODEL,
+        system: `Eres un experto asesor de ventas de Gran Dzilam. Responde en texto plano, sin Markdown, y en no más de 80 palabras.\n\n${KNOWLEDGE_BASE}\n\n${SECURITY_GRAILS}\n\n${languageInstruction}`,
+        messages: [...sanitizedHistory, { role: 'user', content: trimmedMessage }],
       });
 
-      const reply = response?.choices?.[0]?.message?.content?.trim();
       if (!reply) {
         return { reply: 'Lo siento, no pude procesar esa información. ¿Podrías repetirmelo?' };
       }
 
       return { reply };
     } catch (error) {
-      logger.error('Error in chatbot service', error);
+      logger.error('Error in chatbot service', (error as Error)?.message);
       return { reply: 'Ocurrió un error temporal. Por favor intenta más tarde.' };
     }
   };
